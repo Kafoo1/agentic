@@ -154,17 +154,27 @@ class Settings:
         self.MAX_TOKENS = int(os.getenv("MAX_TOKENS", "2000"))
         self.MAX_LLM_CALL_RETRIES = int(os.getenv("MAX_LLM_CALL_RETRIES", "3"))
 
-        # JWT Configuration
+        # JWT Configuration - CRITICAL FIX: Validate secret key
         self.JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
         self.JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
         self.JWT_ACCESS_TOKEN_EXPIRE_DAYS = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_DAYS", "30"))
+
+        # CRITICAL FIX: Validate JWT secret key in production
+        if not self.JWT_SECRET_KEY and self.ENVIRONMENT != Environment.TEST:
+            raise ValueError(
+                "JWT_SECRET_KEY environment variable is required and cannot be empty. "
+                "Generate a secure secret key for production use."
+            )
 
         # Logging Configuration
         self.LOG_DIR = Path(os.getenv("LOG_DIR", "logs"))
         self.LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
         self.LOG_FORMAT = os.getenv("LOG_FORMAT", "json")  # "json" or "console"
 
-        # Postgres Configuration
+        # Database Configuration - Use SQLite for demo
+        self.DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./app.db")
+
+        # Postgres Configuration (fallback)
         self.POSTGRES_HOST = os.getenv("POSTGRES_HOST", "localhost")
         self.POSTGRES_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
         self.POSTGRES_DB = os.getenv("POSTGRES_DB", "food_order_db")
@@ -186,6 +196,11 @@ class Settings:
             "login": ["20 per minute"],
             "root": ["10 per minute"],
             "health": ["20 per minute"],
+            "report_generate": ["5 per hour"],
+            "report_download": ["10 per hour"],
+            "report_email": ["3 per hour"],
+            "report_preview": ["10 per hour"],
+            "report_templates": ["20 per minute"],
         }
 
         # Update rate limit endpoints from environment variables
@@ -201,6 +216,21 @@ class Settings:
         self.EVALUATION_BASE_URL = os.getenv("EVALUATION_BASE_URL", "https://api.openai.com/v1")
         self.EVALUATION_API_KEY = os.getenv("EVALUATION_API_KEY", self.LLM_API_KEY)
         self.EVALUATION_SLEEP_TIME = int(os.getenv("EVALUATION_SLEEP_TIME", "10"))
+
+        # Scheduler Configuration
+        self.SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "true").lower() in ("true", "1", "t", "yes")
+        self.SCHEDULER_WEEKLY_OPTIMIZATION_ENABLED = os.getenv("SCHEDULER_WEEKLY_OPTIMIZATION_ENABLED", "true").lower() in ("true", "1", "t", "yes")
+        self.SCHEDULER_DAILY_REPORTS_ENABLED = os.getenv("SCHEDULER_DAILY_REPORTS_ENABLED", "true").lower() in ("true", "1", "t", "yes")
+
+        # Notification Configuration
+        self.NOTIFICATION_EMAIL = os.getenv("NOTIFICATION_EMAIL", "")
+        self.SENDGRID_API_KEY = os.getenv("SENDGRID_API_KEY", "")
+        self.SENDGRID_FROM_EMAIL = os.getenv("SENDGRID_FROM_EMAIL", "noreply@rentoptimizer.com")
+
+        # SendGrid Configuration (for report emails)
+        self.SENDGRID_API_KEY = os.getenv("SENDGRID_API_KEY", "")
+        self.SENDGRID_FROM_EMAIL = os.getenv("SENDGRID_FROM_EMAIL", "noreply@example.com")
+        self.SENDGRID_FROM_NAME = os.getenv("SENDGRID_FROM_NAME", "Rent Optimization System")
 
         # Apply environment-specific settings
         self.apply_environment_settings()

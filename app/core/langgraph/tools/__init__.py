@@ -8,5 +8,7 @@ and other external integrations.
 from langchain_core.tools.base import BaseTool
 
 from .duckduckgo_search import duckduckgo_search_tool
+from .rentcast import fetch_rent_data
+from .grok_llm import optimize_rent_strategy
 
-tools: list[BaseTool] = [duckduckgo_search_tool]
+tools: list[BaseTool] = [duckduckgo_search_tool, fetch_rent_data, optimize_rent_strategy]

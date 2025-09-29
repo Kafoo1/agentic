@@ -1,19 +1,24 @@
 """This file contains the database service for the application."""
 
+import asyncio
+import os
+from contextlib import asynccontextmanager
 from typing import (
+    AsyncGenerator,
     List,
     Optional,
 )
 
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.pool import QueuePool
-from sqlmodel import (
-    Session,
-    SQLModel,
-    create_engine,
-    select,
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    create_async_engine,
+    async_sessionmaker,
 )
+from sqlalchemy.pool import QueuePool
+from sqlmodel import SQLModel
+# SQLModel uses the same AsyncSession as SQLAlchemy
 
 from app.core.config import (
     Environment,
@@ -32,19 +37,26 @@ class DatabaseService:
     """
 
     def __init__(self):
-        """Initialize database service with connection pool."""
+        """Initialize database service with async connection pool."""
         try:
             # Configure environment-specific database connection pool settings
             pool_size = settings.POSTGRES_POOL_SIZE
             max_overflow = settings.POSTGRES_MAX_OVERFLOW
 
-            # Create engine with appropriate pool configuration
-            connection_url = (
-                f"postgresql://{settings.POSTGRES_USER}:{settings.POSTGRES_PASSWORD}"
-                f"@{settings.POSTGRES_HOST}:{settings.POSTGRES_PORT}/{settings.POSTGRES_DB}"
-            )
+            # Create async engine with appropriate pool configuration
+            # Use environment-specific database URL
+            database_url = os.getenv("DATABASE_URL", "sqlite:///./app.db")
+            if database_url.startswith("sqlite"):
+                # Use SQLite for testing/demo
+                connection_url = database_url
+            else:
+                # Use PostgreSQL for production
+                connection_url = (
+                    f"postgresql+asyncpg://{settings.POSTGRES_USER}:{settings.POSTGRES_PASSWORD}"
+                    f"@{settings.POSTGRES_HOST}:{settings.POSTGRES_PORT}/{settings.POSTGRES_DB}"
+                )
 
-            self.engine = create_engine(
+            self.engine = create_async_engine(
                 connection_url,
                 pool_pre_ping=True,
                 poolclass=QueuePool,
@@ -52,10 +64,13 @@ class DatabaseService:
                 max_overflow=max_overflow,
                 pool_timeout=30,  # Connection timeout (seconds)
                 pool_recycle=1800,  # Recycle connections after 30 minutes
+                echo=settings.ENVIRONMENT == Environment.DEVELOPMENT,  # SQL logging in dev only
             )
 
-            # Create tables (only if they don't exist)
-            SQLModel.metadata.create_all(self.engine)
+            # Create async session maker
+            self.async_session_maker = async_sessionmaker(
+                self.engine, class_=AsyncSession, expire_on_commit=False
+            )
 
             logger.info(
                 "database_initialized",
@@ -69,6 +84,19 @@ class DatabaseService:
             if settings.ENVIRONMENT != Environment.PRODUCTION:
                 raise
 
+    @asynccontextmanager
+    async def get_async_session(self) -> AsyncGenerator[AsyncSession, None]:
+        """Get an async database session with proper cleanup."""
+        async with self.async_session_maker() as session:
+            try:
+                yield session
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
+            finally:
+                await session.close()
+
     async def create_user(self, email: str, password: str) -> User:
         """Create a new user.
 
@@ -79,12 +107,12 @@ class DatabaseService:
         Returns:
             User: The created user
         """
-        with Session(self.engine) as session:
+        async with self.get_async_session() as session:
             user = User(email=email, hashed_password=password)
             session.add(user)
-            session.commit()
-            session.refresh(user)
-            logger.info("user_created", email=email)
+            await session.flush()  # Get the ID without committing
+            await session.refresh(user)
+            logger.info("user_created", email=email, user_id=user.id)
             return user
 
     async def get_user(self, user_id: int) -> Optional[User]:
